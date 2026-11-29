@@ -1,23 +1,35 @@
-import express from 'express'
-import cors from "cors"
-import cookieParser from "cookie-parser"
+import cookieParser from "cookie-parser";
+import cors from "cors";
+import express from "express";
+import { getDatabaseHealth } from "./db/databaseClient.js";
+import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
+import userRouter from "./routes/user.routes.js";
 
-const app = express()
+const app = express();
 
-app.use(cors({
-    origin: process.env.CORS_ORIGIN,
-    credentials: true
-}))
+app.use(
+  cors({
+    origin: process.env.CORS_ORIGIN || true,
+    credentials: true,
+  })
+);
 
-app.use(express.json({limit: "16kb"}))
-app.use(express.urlencoded({extended: true, limit: "16kb"}))
-app.use(express.static("public"))
-app.use(cookieParser())
+app.use(express.json({ limit: "16kb" }));
+app.use(express.urlencoded({ extended: true, limit: "16kb" }));
+app.use(express.static("public"));
+app.use(cookieParser());
 
-//routes import
-import router from "./routes/user.routes.js"
+app.get("/api/health", async (_req, res) => {
+  const db = await getDatabaseHealth();
+  res.status(200).json({
+    status: "ok",
+    ...db,
+  });
+});
 
-//routes declaration
-app.use("/api/v1/users", router)
+app.use("/api/v1/users", userRouter);
 
-export {app}
+app.use(notFoundHandler);
+app.use(errorHandler);
+
+export { app };
