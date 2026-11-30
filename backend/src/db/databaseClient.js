@@ -7,7 +7,6 @@ let masterAppConnection = null;
 
 /**
  * Lazily loads the unmodified database module from SnehaSaha-1906 (`database/src/index.ts`).
- * Using dynamic import keeps `app.js` testable even before env vars are loaded.
  */
 export async function getDbModule() {
   if (dbModuleOverride) {
@@ -77,6 +76,9 @@ export function setMasterConnectionOverride(conn) {
 }
 
 export async function getMasterModel(name, schema) {
+  if (masterAppConnection?.models?.[name]) {
+    return masterAppConnection.models[name];
+  }
   const conn = await getMasterConnection();
   return conn.models[name] || conn.model(name, schema);
 }

@@ -1,134 +1,191 @@
-import { asyncHandler } from "../utils/asyncHandler.js"
-import { ApiError } from "../utils/ApiError.js"
-import { ApiResponse} from "../utils/ApiRespons.js"
+import jwt from "jsonwebtoken";
+import {
+  ACCESS_COOKIE_OPTIONS,
+  REFRESH_COOKIE_OPTIONS,
+  USER_ROLES,
+} from "../constants.js";
+import { createTenant } from "../db/databaseClient.js";
+import { getUserModel } from "../models/user.model.js";
+import { ApiError } from "../utils/ApiError.js";
+import { ApiResponse } from "../utils/ApiRespons.js";
+import { asyncHandler } from "../utils/asyncHandler.js";
 
-// importing user model after database connection
-// import { User} from "../models/user.model.js" 
+function toTenantSlug(raw) {
+  return String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
 
+async function generateAccessAndRefreshTokens(user) {
+  const accessToken = user.generateAccessToken();
+  const refreshToken = user.generateRefreshToken();
+  user.refreshToken = refreshToken;
+  await user.save({ validateBeforeSave: false });
+  return { accessToken, refreshToken };
+}
 
+/**
+ * POST /api/v1/users/register
+ * Registers a user and provisions/links their tenant in SnehaSaha-1906's master DB.
+ */
+export const registerUser = asyncHandler(async (req, res) => {
+  const { fullName, email, username, password, orgName, tenantId, role } = req.body;
 
-const registerUser = asyncHandler(async (req, res) => {
-    
-    const registerUser = asyncHandler( async (req, res) => {
-    // get user details from frontend
-    // validation - not empty
-    // check if user already exists: username, email
-    // create user object - create entry in db
-    // remove password and refresh token field from response
-    // check for user creation
-    // return res
-
-
-    const {fullName, email, username, password } = req.body
-    //console.log("email: ", email);
-
-    if (
-        [orgName, email, name, password].some((field) => field?.trim() === "")
-    ) {
-        throw new ApiError(400, "All fields are required")
-    }
-
-    const existedUser = await User.findOne({
-        $or: [{ username }, { email }]
-    })
-
-    if (existedUser) {
-        throw new ApiError(409, "User with email or username already exists")
-    }
-    
-   
-
-    const user = await User.create({
-        orgName,
-        email, 
-        password,
-        orgName
-    })
-
-    const createdUser = await User.findById(user._id).select(
-        "-password -refreshToken"
+  if (
+    [fullName, email, password].some(
+      (field) => typeof field !== "string" || field.trim() === ""
     )
-
-    if (!createdUser) {
-        throw new ApiError(500, "Something went wrong while registering the user")
-    }
-
-    return res.status(201).json(
-        new ApiResponse(200, createdUser, "User registered Successfully")
-    )
-
-} )
-
-
-})
-
-// POST /api/v1/users/login
-const loginUser = asyncHandler(async (req, res) => {
-  // 1. get email + password
-  const { email, password } = req.body
-  if (!email || !password) {
-    throw new ApiError(400, "Email and password are required")
+  ) {
+    throw new ApiError(400, "fullName, email, and password are required");
   }
 
-  // 2. find user
-  const user = await User.findOne({ email: email.toLowerCase() })
-  if (!user) {
-    throw new ApiError(404, "User does not exist")
+  const resolvedTenantId = toTenantSlug(tenantId || orgName);
+  if (!resolvedTenantId) {
+    throw new ApiError(400, "tenantId or orgName is required");
   }
 
-  // 3. check password
-  const isPasswordValid = await user.isPasswordCorrect(password)
-  if (!isPasswordValid) {
-    throw new ApiError(401, "Invalid credentials")
+  const normalizedEmail = email.trim().toLowerCase();
+  const User = await getUserModel();
+
+  const conflictQuery = username
+    ? { $or: [{ email: normalizedEmail }, { username: username.trim().toLowerCase() }] }
+    : { email: normalizedEmail };
+
+  const existingUser = await User.findOne(conflictQuery);
+  if (existingUser) {
+    throw new ApiError(409, "User with this email or username already exists");
   }
 
-  // 4. generate tokens
-  const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id)
-  const loggedInUser = await User.findById(user._id).select("-password -refreshToken")
+  const resolvedOrgName = (orgName || resolvedTenantId).trim();
+  await createTenant(resolvedTenantId, resolvedOrgName);
 
-  // 5. send cookies + response
+  const assignedRole =
+    role === USER_ROLES.ADMIN ? USER_ROLES.ADMIN : USER_ROLES.COMPANY;
+
+  const user = await User.create({
+    fullName: fullName.trim(),
+    email: normalizedEmail,
+    ...(username ? { username: username.trim().toLowerCase() } : {}),
+    password,
+    tenantId: resolvedTenantId,
+    role: assignedRole,
+  });
+
+  const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user);
+  const safeUser = user.toSafeObject();
+
   return res
-    .status(200)
-    .cookie("accessToken", accessToken, cookieOptions)
-    .cookie("refreshToken", refreshToken, cookieOptions)
+    .status(201)
+    .cookie("accessToken", accessToken, ACCESS_COOKIE_OPTIONS)
+    .cookie("refreshToken", refreshToken, REFRESH_COOKIE_OPTIONS)
     .json(
-      new ApiResponse(200, { user: loggedInUser, accessToken, refreshToken }, "User logged in successfully")
-    )
-})
+      new ApiResponse(
+        201,
+        { user: safeUser, accessToken, refreshToken },
+        "User registered successfully"
+      )
+    );
+});
 
-// POST /api/v1/users/logout  (protected)
-const logoutUser = asyncHandler(async (req, res) => {
-  await User.findByIdAndUpdate(req.user._id, { $unset: { refreshToken: 1 } })
+/**
+ * POST /api/v1/users/login
+ */
+export const loginUser = asyncHandler(async (req, res) => {
+  const { email, password, loginType } = req.body;
+  if (!email || !password) {
+    throw new ApiError(400, "Email and password are required");
+  }
+
+  const User = await getUserModel();
+  const user = await User.findOne({ email: email.trim().toLowerCase() });
+  if (!user || !user.isActive) {
+    throw new ApiError(404, "User does not exist");
+  }
+
+  const isPasswordValid = await user.isPasswordCorrect(password);
+  if (!isPasswordValid) {
+    throw new ApiError(401, "Invalid credentials");
+  }
+
+  if (loginType === USER_ROLES.ADMIN && user.role !== USER_ROLES.ADMIN) {
+    throw new ApiError(403, "Admin login requires an admin account");
+  }
+
+  user.lastLoginAt = new Date();
+  const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user);
+  const safeUser = user.toSafeObject();
+
   return res
     .status(200)
-    .clearCookie("accessToken", cookieOptions)
-    .clearCookie("refreshToken", cookieOptions)
-    .json(new ApiResponse(200, {}, "User logged out"))
-})
+    .cookie("accessToken", accessToken, ACCESS_COOKIE_OPTIONS)
+    .cookie("refreshToken", refreshToken, REFRESH_COOKIE_OPTIONS)
+    .json(
+      new ApiResponse(
+        200,
+        { user: safeUser, accessToken, refreshToken },
+        "User logged in successfully"
+      )
+    );
+});
 
-// POST /api/v1/users/refresh-token
-const refreshAccessToken = asyncHandler(async (req, res) => {
-  const incoming = req.cookies?.refreshToken || req.body.refreshToken
-  if (!incoming) throw new ApiError(401, "Unauthorized request")
+/**
+ * POST /api/v1/users/logout (protected)
+ */
+export const logoutUser = asyncHandler(async (req, res) => {
+  const User = await getUserModel();
+  await User.findByIdAndUpdate(req.user._id, { $unset: { refreshToken: 1 } });
 
-  let decoded
+  return res
+    .status(200)
+    .clearCookie("accessToken", ACCESS_COOKIE_OPTIONS)
+    .clearCookie("refreshToken", REFRESH_COOKIE_OPTIONS)
+    .json(new ApiResponse(200, {}, "User logged out"));
+});
+
+/**
+ * POST /api/v1/users/refresh-token
+ */
+export const refreshAccessToken = asyncHandler(async (req, res) => {
+  const incoming = req.cookies?.refreshToken || req.body?.refreshToken;
+  if (!incoming) {
+    throw new ApiError(401, "Unauthorized request: missing refresh token");
+  }
+
+  let decoded;
   try {
-    decoded = jwt.verify(incoming, process.env.REFRESH_TOKEN_SECRET)
+    decoded = jwt.verify(incoming, process.env.REFRESH_TOKEN_SECRET);
   } catch {
-    throw new ApiError(401, "Invalid or expired refresh token")
+    throw new ApiError(401, "Invalid or expired refresh token");
   }
 
-  const user = await User.findById(decoded._id)
-  if (!user || incoming !== user.refreshToken) {
-    throw new ApiError(401, "Refresh token is expired or used")
+  const User = await getUserModel();
+  const user = await User.findById(decoded._id);
+  if (!user || !user.isActive || incoming !== user.refreshToken) {
+    throw new ApiError(401, "Refresh token is expired or already used");
   }
 
-  const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user._id)
+  const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user);
+
   return res
     .status(200)
-    .cookie("accessToken", accessToken, cookieOptions)
-    .cookie("refreshToken", refreshToken, cookieOptions)
-    .json(new ApiResponse(200, { accessToken, refreshToken }, "Access token refreshed"))
-})
+    .cookie("accessToken", accessToken, ACCESS_COOKIE_OPTIONS)
+    .cookie("refreshToken", refreshToken, REFRESH_COOKIE_OPTIONS)
+    .json(
+      new ApiResponse(
+        200,
+        { accessToken, refreshToken },
+        "Access token refreshed"
+      )
+    );
+});
 
-export {registerUser, loginUser , logoutUser , refreshAccessToken}
+/**
+ * GET /api/v1/users/me (protected)
+ */
+export const getCurrentUser = asyncHandler(async (req, res) => {
+  return res
+    .status(200)
+    .json(new ApiResponse(200, { user: req.user }, "Current user fetched"));
+});
