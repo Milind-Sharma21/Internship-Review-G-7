@@ -3,6 +3,7 @@ import cors from "cors";
 import express from "express";
 import { getDatabaseHealth } from "./db/databaseClient.js";
 import { errorHandler, notFoundHandler } from "./middlewares/error.middleware.js";
+import tenantRouter from "./routes/tenant.routes.js";
 import userRouter from "./routes/user.routes.js";
 
 const app = express();
@@ -28,6 +29,7 @@ app.get("/api/health", async (_req, res) => {
 });
 
 app.use("/api/v1/users", userRouter);
+app.use("/api/v1/tenants", tenantRouter);
 
 app.use(notFoundHandler);
 app.use(errorHandler);

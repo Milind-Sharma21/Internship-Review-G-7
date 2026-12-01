@@ -5,6 +5,7 @@ import {
   USER_ROLES,
 } from "../constants.js";
 import { createTenant } from "../db/databaseClient.js";
+import { getTenantMetaModel } from "../models/tenantMeta.model.js";
 import { getUserModel } from "../models/user.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiRespons.js";
@@ -60,6 +61,20 @@ export const registerUser = asyncHandler(async (req, res) => {
 
   const resolvedOrgName = (orgName || resolvedTenantId).trim();
   await createTenant(resolvedTenantId, resolvedOrgName);
+
+  const TenantMeta = await getTenantMetaModel();
+  await TenantMeta.findOneAndUpdate(
+    { tenantId: resolvedTenantId },
+    {
+      $setOnInsert: {
+        tenantId: resolvedTenantId,
+        name: resolvedOrgName,
+        email: normalizedEmail,
+        status: "active",
+      },
+    },
+    { upsert: true, new: true }
+  );
 
   const assignedRole =
     role === USER_ROLES.ADMIN ? USER_ROLES.ADMIN : USER_ROLES.COMPANY;

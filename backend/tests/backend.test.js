@@ -50,6 +50,7 @@ let baseUrl;
 const state = {
   users: [],
   tenants: new Map(),
+  tenantMetas: [],
 };
 
 before(async () => {
@@ -129,19 +130,60 @@ before(async () => {
     },
   };
 
+  const TenantMetaModel = {
+    find: (filter = {}) => {
+      const res = state.tenantMetas.filter(
+        (m) => !filter.tenantId || m.tenantId === filter.tenantId
+      );
+      return {
+        sort() {
+          return this;
+        },
+        lean: async () => res,
+      };
+    },
+    findOne: (q) =>
+      createQueryChain(
+        state.tenantMetas.find((m) => m.tenantId === q.tenantId) || null
+      ),
+    findOneAndUpdate: async (q, update, opts = {}) => {
+      let item = state.tenantMetas.find((m) => m.tenantId === q.tenantId);
+      if (!item && opts.upsert) {
+        item = {
+          plan: "Starter",
+          status: "active",
+          customerCount: 0,
+          ...(update.$setOnInsert || {}),
+        };
+        state.tenantMetas.push(item);
+      } else if (item && !update.$setOnInsert) {
+        Object.assign(item, update);
+      }
+      return item || null;
+    },
+  };
+
   setMasterConnectionOverride({
     readyState: 1,
-    models: { User: UserModel },
+    models: { User: UserModel, TenantMeta: TenantMetaModel },
   });
 
   setDbModuleOverride({
-    openTenantCount: () => state.tenants.size,
+    openTenantCount: () =>
+      [...state.tenants.values()].filter((t) => t.status === "active").length,
     createTenant: async (tenantId, name) => {
       const id = tenantId.trim().toLowerCase();
       if (!state.tenants.has(id)) {
         state.tenants.set(id, { tenantId: id, name, status: "active" });
       }
       return state.tenants.get(id);
+    },
+    setTenantStatus: async (tenantId, status) => {
+      const id = tenantId.trim().toLowerCase();
+      const t = state.tenants.get(id);
+      if (!t) throw new Error(`Tenant "${id}" not found`);
+      t.status = status;
+      return t;
     },
   });
 
@@ -267,4 +309,93 @@ test("Feature 1 & 2 flow: health check, register, login, /me, refresh-token, and
     headers: { authorization: `Bearer ${refreshed.data.accessToken}` },
   });
   assert.equal(logoutRes.status, 200);
+});
+
+test("Feature 3 flow: tenant listing, current org update, admin provisioning, and status suspension", async () => {
+  // Register an admin user in Acme and a company user in Globex
+  const adminReg = await fetch(`${baseUrl}/api/v1/users/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Admin User",
+      email: "admin@acme.com",
+      password: "Password123!",
+      orgName: "Acme Corp",
+      role: "admin",
+    }),
+  });
+  assert.equal(adminReg.status, 201);
+  const adminToken = (await adminReg.json()).data.accessToken;
+
+  const companyReg = await fetch(`${baseUrl}/api/v1/users/register`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      fullName: "Globex Finance",
+      email: "finance@globex.io",
+      password: "Password123!",
+      orgName: "Globex Ltd",
+    }),
+  });
+  assert.equal(companyReg.status, 201);
+  const companyToken = (await companyReg.json()).data.accessToken;
+
+  // Company user sees only its own tenant
+  const companyList = await fetch(`${baseUrl}/api/v1/tenants`, {
+    headers: { authorization: `Bearer ${companyToken}` },
+  });
+  assert.equal(companyList.status, 200);
+  const companyTenants = (await companyList.json()).data.tenants;
+  assert.equal(companyTenants.length, 1);
+  assert.equal(companyTenants[0].tenantId, "globex-ltd");
+
+  // Company user cannot provision or suspend tenants (403)
+  const forbiddenCreate = await fetch(`${baseUrl}/api/v1/tenants`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${companyToken}`,
+    },
+    body: JSON.stringify({ tenantId: "initech", name: "Initech" }),
+  });
+  assert.equal(forbiddenCreate.status, 403);
+
+  // Company user can view & update current tenant profile
+  const patchCurrent = await fetch(`${baseUrl}/api/v1/tenants/current`, {
+    method: "PATCH",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${companyToken}`,
+    },
+    body: JSON.stringify({ plan: "Enterprise", customerCount: 42 }),
+  });
+  assert.equal(patchCurrent.status, 200);
+  assert.equal((await patchCurrent.json()).data.tenant.plan, "Enterprise");
+
+  // Admin can provision a new tenant and suspend/activate Globex
+  const adminCreate = await fetch(`${baseUrl}/api/v1/tenants`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({
+      tenantId: "stark-tech",
+      name: "Stark Technologies",
+      plan: "Business",
+    }),
+  });
+  assert.equal(adminCreate.status, 201);
+
+  const suspendRes = await fetch(`${baseUrl}/api/v1/tenants/globex-ltd/status`, {
+    method: "PATCH",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${adminToken}`,
+    },
+    body: JSON.stringify({ status: "suspended" }),
+  });
+  assert.equal(suspendRes.status, 200);
+  assert.equal((await suspendRes.json()).data.tenant.status, "suspended");
+  assert.equal(state.tenants.get("globex-ltd").status, "suspended");
 });
