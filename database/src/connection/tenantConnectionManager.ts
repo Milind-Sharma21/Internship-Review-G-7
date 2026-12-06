@@ -35,6 +35,7 @@ async function openTenant(tenantId: string): Promise<TenantContext> {
   const models = buildTenantModels(connection);
   await models.BillingAccount.init();
   await models.LedgerEntry.init(); // builds the unique index on eventId
+  await models.UsageRecord.init();
 
   return { tenantId, connection, models };
 }

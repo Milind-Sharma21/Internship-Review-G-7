@@ -111,12 +111,12 @@ async function main(): Promise<void> {
   );
 
   // 5) What is physically stored where
-  const allowed = ["billingaccounts", "ledgerentries"];
+ const allowed = ["billingaccounts", "ledgerentries", "usagerecords"];
   const tenantCollections = await Promise.all(
     ctx.map((c) => collectionNames(c.connection))
   );
   check(
-    "tenant databases hold only billingaccounts and ledgerentries",
+   "tenant databases hold only billingaccounts, ledgerentries and usagerecords",
     tenantCollections.every((names) => names.every((n) => allowed.includes(n)))
   );
   const masterNames = await collectionNames(mongoose.connection);

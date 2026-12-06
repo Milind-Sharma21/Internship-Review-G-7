@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "LedgerGuard database module",
   "main": "index.js",
- "scripts": {
+"scripts": {
   "build": "tsc --noEmit",
   "db:test": "tsx src/scripts/testConnection.ts",
   "db:play": "tsx src/scripts/playground.ts",
@@ -13,10 +13,11 @@
   "db:idem": "tsx src/scripts/idempotencyDemo.ts",
   "db:lock": "tsx src/scripts/lockDemo.ts",
   "db:txn": "tsx src/scripts/transactionDemo.ts",
+  "db:usage": "tsx src/scripts/seedUsage.ts",
   "db:audit": "tsx src/scripts/isolationAudit.ts",
   "db:load": "tsx src/scripts/switchingLoadTest.ts",
   "db:api": "tsx src/scripts/publicApiCheck.ts",
-  "verify": "npm run build && npm run db:schema && npm run db:tenants && npm run db:lifecycle && npm run db:idem && npm run db:lock && npm run db:txn && npm run db:audit && npm run db:load && npm run db:api"
+  "verify": "npm run build && npm run db:schema && npm run db:tenants && npm run db:lifecycle && npm run db:idem && npm run db:lock && npm run db:txn && npm run db:usage && npm run db:audit && npm run db:load && npm run db:api"
 },
   "keywords": [],
   "author": "",

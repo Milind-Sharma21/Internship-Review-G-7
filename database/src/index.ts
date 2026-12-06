@@ -26,6 +26,8 @@ export { createTenant, setTenantStatus } from "./services/tenantService";
 
 export { recordLedgerEntry } from "./services/ledgerService";
 export type { RecordEntryInput } from "./services/ledgerService";
+export { recordUsage } from "./services/usageService";
+export type { RecordUsageInput } from "./services/usageService";
 
 export {
   processCharge,
