@@ -16,6 +16,9 @@ const tenantMetaSchema = new mongoose.Schema(
     plan: { type: String, enum: TENANT_PLANS, default: "Starter" },
     status: { type: String, enum: TENANT_STATUSES, default: "active" },
     customerCount: { type: Number, default: 0, min: 0 },
+    requireRsaSignature: { type: Boolean, default: false },
+    idempotencyEnabled: { type: Boolean, default: true },
+    rateLimitEnabled: { type: Boolean, default: true },
   },
   { timestamps: true }
 );

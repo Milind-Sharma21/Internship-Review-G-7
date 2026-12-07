@@ -5,6 +5,7 @@ import {
   USER_ROLES,
 } from "../constants.js";
 import { createTenant } from "../db/databaseClient.js";
+import { recordSecurityEvent } from "../models/securityEvent.model.js";
 import { getTenantMetaModel } from "../models/tenantMeta.model.js";
 import { getUserModel } from "../models/user.model.js";
 import { ApiError } from "../utils/ApiError.js";
@@ -121,6 +122,14 @@ export const loginUser = asyncHandler(async (req, res) => {
 
   const isPasswordValid = await user.isPasswordCorrect(password);
   if (!isPasswordValid) {
+    await recordSecurityEvent({
+      tenantId: user.tenantId,
+      actorUserId: user._id,
+      type: "login_failed",
+      title: "Failed login attempt",
+      description: `Invalid password for ${user.email}`,
+      ipAddress: req.ip || "",
+    });
     throw new ApiError(401, "Invalid credentials");
   }
 
@@ -131,6 +140,15 @@ export const loginUser = asyncHandler(async (req, res) => {
   user.lastLoginAt = new Date();
   const { accessToken, refreshToken } = await generateAccessAndRefreshTokens(user);
   const safeUser = user.toSafeObject();
+
+  await recordSecurityEvent({
+    tenantId: user.tenantId,
+    actorUserId: user._id,
+    type: "login_success",
+    title: `Successful ${user.role} login`,
+    description: `${user.fullName} signed in`,
+    ipAddress: req.ip || "",
+  });
 
   return res
     .status(200)

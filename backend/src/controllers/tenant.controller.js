@@ -4,6 +4,7 @@ import {
   openTenantCount,
   setTenantStatus,
 } from "../db/databaseClient.js";
+import { recordSecurityEvent } from "../models/securityEvent.model.js";
 import { getTenantMetaModel } from "../models/tenantMeta.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiRespons.js";
@@ -101,6 +102,15 @@ export const updateTenantStatus = asyncHandler(async (req, res) => {
     { status },
     { new: true }
   );
+
+  await recordSecurityEvent({
+    tenantId: targetId,
+    actorUserId: req.user._id,
+    type: "tenant_status_changed",
+    title: `Tenant ${status}`,
+    description: `Admin ${req.user.email} set tenant "${targetId}" to ${status}`,
+    ipAddress: req.ip || "",
+  });
 
   return res
     .status(200)

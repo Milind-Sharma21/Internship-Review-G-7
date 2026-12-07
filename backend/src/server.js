@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { app } from "./app.js";
 import { initAppDatabase, shutdownAppDatabase } from "./db/databaseClient.js";
+import { closeRateLimitRedis } from "./middlewares/rateLimit.middleware.js";
 
 const port = Number(process.env.PORT || 3000);
 let server = null;
@@ -17,6 +18,7 @@ async function handleShutdown(signal) {
   if (server) {
     await new Promise((resolve) => server.close(resolve));
   }
+  await closeRateLimitRedis();
   await shutdownAppDatabase();
   process.exit(0);
 }
