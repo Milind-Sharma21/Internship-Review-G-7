@@ -28,6 +28,12 @@ export { recordLedgerEntry } from "./services/ledgerService";
 export type { RecordEntryInput } from "./services/ledgerService";
 export { recordUsage } from "./services/usageService";
 export type { RecordUsageInput } from "./services/usageService";
+export { usageCostByResource, usageGrandTotal } from "./services/analyticsService";
+export type {
+  DateRange,
+  ResourceUsage,
+  UsageTotals,
+} from "./services/analyticsService";
 
 export {
   processCharge,
