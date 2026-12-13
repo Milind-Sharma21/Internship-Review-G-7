@@ -30,4 +30,8 @@ export const ledgerEntrySchema = new Schema(
   { timestamps: true }
 );
 
+// For the ledger summary: completed entries in a date range.
+ledgerEntrySchema.index({ accountId: 1, status: 1, createdAt: 1 }); // one account
+ledgerEntrySchema.index({ status: 1, createdAt: 1 }); // all accounts
+
 export type LedgerEntryDoc = InferSchemaType<typeof ledgerEntrySchema>;

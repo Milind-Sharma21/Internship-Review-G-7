@@ -14,6 +14,8 @@ export async function shutdownDatabase(): Promise<void> {
   await disconnectMaster();
 }
 
+// ---------- Tenants and connections ----------
+
 export {
   getTenantContext,
   closeTenantConnection,
@@ -24,16 +26,10 @@ export type { TenantContext } from "./connection/tenantConnectionManager";
 
 export { createTenant, setTenantStatus } from "./services/tenantService";
 
+// ---------- Ledger and payments ----------
+
 export { recordLedgerEntry } from "./services/ledgerService";
 export type { RecordEntryInput } from "./services/ledgerService";
-export { recordUsage } from "./services/usageService";
-export type { RecordUsageInput } from "./services/usageService";
-export { usageCostByResource, usageGrandTotal } from "./services/analyticsService";
-export type {
-  DateRange,
-  ResourceUsage,
-  UsageTotals,
-} from "./services/analyticsService";
 
 export {
   processCharge,
@@ -43,5 +39,34 @@ export {
 export type { ChargeInput, ChargeResult } from "./services/paymentService";
 
 export { withLock, LockNotAcquiredError } from "./redis/lock";
+
+// ---------- Usage ----------
+
+export { recordUsage } from "./services/usageService";
+export type { RecordUsageInput } from "./services/usageService";
+
+// ---------- Analytics ----------
+
+export {
+  usageCostByResource,
+  usageGrandTotal,
+  usageCostOverTime,
+  ledgerSummary,
+  buildUsageByResourcePipeline,
+  buildUsageOverTimePipeline,
+  buildLedgerSummaryPipeline,
+} from "./services/analyticsService";
+export type {
+  DateRange,
+  ResourceUsage,
+  UsageTotals,
+  TimeUnit,
+  TimePoint,
+  TimeSeriesOptions,
+  LedgerSummary,
+  LedgerTypeTotal,
+} from "./services/analyticsService";
+
+// ---------- Types ----------
 
 export type { TenantModels } from "./models/tenantModels";

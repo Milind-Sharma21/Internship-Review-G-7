@@ -29,8 +29,9 @@ export const usageRecordSchema = new Schema({
   recordedAt: { type: Date, default: Date.now },
 });
 
-// Basic indexes for Week 3 analytics (Day 14 tunes them)
-usageRecordSchema.index({ recordedAt: 1, resource: 1 });
-usageRecordSchema.index({ accountId: 1, recordedAt: 1 });
+// One index for each way the analytics functions search the data.
+usageRecordSchema.index({ recordedAt: 1, resource: 1 }); // all accounts, one date range
+usageRecordSchema.index({ accountId: 1, recordedAt: 1 }); // one account, one date range
+usageRecordSchema.index({ resource: 1, recordedAt: 1 }); // one resource, one date range
 
 export type UsageRecordDoc = InferSchemaType<typeof usageRecordSchema>;
